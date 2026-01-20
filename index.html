@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<!-- Version: 2026-01-20-0652 - Fixed array rendering -->
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bank OCR Production Evaluator</title>
+    <style>
+        :root {
+            --primary-color: #2563eb;
+            --bg-color: #f8fafc;
+            --card-bg: #ffffff;
+            --border-color: #e2e8f0;
+            --text-color: #1e293b;
+            --success-color: #059669;
+            --error-color: #d73a49;
+        }
+
+        body {
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            box-sizing: border-box;
+        }
+
+        header {
+            margin-bottom: 20px;
+            text-align: center;
+        }
+
+        h1 {
+            color: var(--primary-color);
+            margin: 0;
+            font-size: 1.5rem;
+        }
+
+        .container {
+            display: flex;
+            gap: 20px;
+            flex: 1;
+            min-height: 0;
+        }
+
+        .panel {
+            flex: 1;
+            background: var(--card-bg);
+            border-radius: 12px;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
+            display: flex;
+            flex-direction: column;
+            border: 1px solid var(--border-color);
+            overflow: hidden;
+        }
+
+        .panel-header {
+            padding: 15px;
+            background: #f1f5f9;
+            border-bottom: 1px solid var(--border-color);
+            font-weight: 600;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .panel-content {
+            flex: 1;
+            padding: 15px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        textarea {
+            width: 100%;
+            flex: 1;
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 10px;
+            font-family: monospace;
+            font-size: 0.9rem;
+            resize: none;
+        }
+
+        button {
+            background-color: var(--primary-color);
+            color: white;
+            border: none;
+            padding: 12px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 600;
+            width: 100%;
+        }
+
+        button:disabled {
+            background-color: #94a3b8;
+            cursor: not-allowed;
+        }
+
+        .json-pair {
+            display: flex;
+            flex: 1;
+            gap: 10px;
+            min-height: 0;
+        }
+
+        .split-view {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            min-height: 0;
+            background: #fff;
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+        }
+
+        .split-header {
+            padding: 8px 12px;
+            background: #e2e8f0;
+            font-size: 0.85rem;
+            font-weight: 600;
+        }
+
+        .custom-json-view {
+            padding: 15px;
+            background: #f8fafc;
+            font-family: monospace;
+            font-size: 0.85rem;
+            overflow: auto;
+            flex: 1;
+            white-space: pre-wrap;
+        }
+
+        .verdict-badge {
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 0.8rem;
+            text-transform: uppercase;
+        }
+
+        .accepted {
+            background: #dcfce7;
+            color: var(--success-color);
+            border: 1px solid var(--success-color);
+        }
+
+        .rejected {
+            background: #fee2e2;
+            color: var(--error-color);
+            border: 1px solid var(--error-color);
+        }
+
+        .mismatch {
+            background-color: #ffe6e6;
+            color: #d73a49;
+            border-radius: 2px;
+            font-weight: bold;
+        }
+
+        .json-key {
+            color: #881391;
+            font-weight: bold;
+        }
+
+        .json-string {
+            color: #22863a;
+        }
+
+        .loader {
+            display: none;
+            border: 3px solid #f3f3f3;
+            border-radius: 50%;
+            border-top: 3px solid var(--primary-color);
+            width: 18px;
+            height: 18px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto;
+        }
+
+        @keyframes spin {
+            0% {
+                transform: rotate(0deg);
+            }
+
+            100% {
+                transform: rotate(360deg);
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <header>
+        <h1>Bank OCR Production Evaluator</h1>
+    </header>
+
+    <div class="container">
+        <div class="panel" style="flex: 0 0 25%;">
+            <div class="panel-header">Input Controls</div>
+            <div class="panel-content">
+                <label style="font-weight:600;">OCR Text File</label>
+                <input type="file" id="ocrInput" accept=".txt">
+
+                <textarea id="ocrPreview" placeholder="OCR raw text..."></textarea>
+
+                <button id="viewPdfBtn" style="width: 100%; margin-top: 10px; padding: 8px; display: none; background: #93c5fd; color: #8b5cf6; border: none; border-radius: 4px; cursor: pointer; font-weight: bold;">
+                    View PDF
+                </button>
+
+                <label style="font-weight:600; margin-top: 15px;">Ground Truth (Optional)</label>
+                <input type="file" id="gtInput" accept=".json">
+
+                <button id="processBtn" onclick="processData()">
+                    <span id="btnText">Execute Production Extraction</span>
+                    <div class="loader" id="loader"></div>
+                </button>
+            </div>
+        </div>
+
+        <div class="panel">
+            <div class="panel-header">
+                Extraction & Validation
+                <div id="accuracyDisplay" style="font-size: 0.9rem;"></div>
+            </div>
+            <div class="panel-content">
+                <div class="json-pair">
+                    <div class="split-view">
+                        <div class="split-header">Ground Truth (Expected) <span id="gtFilename" style="font-size: 0.85rem; color: #64748b; font-weight: normal;"></span></div>
+                        <div id="gtDisplay" class="custom-json-view"></div>
+                    </div>
+
+                    <div class="split-view">
+                        <div class="split-header"
+                            style="display:flex; justify-content:space-between; align-items:center;">
+                            <span>Extracted Output (Deterministic + LLM Refined)</span>
+                            <span id="verdictContainer"></span>
+                        </div>
+                        <div id="modelDisplay" class="custom-json-view"></div>
+                        <div
+                            style="padding: 10px; border-top: 1px solid var(--border-color); background: #f1f5f9; display: flex; justify-content: space-between;">
+                            <span id="execTime" style="font-size: 0.8rem; color: #64748b;"></span>
+                            <button onclick="saveJson()"
+                                style="width: auto; padding: 2px 10px; font-size: 0.8rem;">Download JSON 💾</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const ocrInput = document.getElementById('ocrInput');
+        const gtInput = document.getElementById('gtInput');
+        const ocrPreview = document.getElementById('ocrPreview');
+        const gtContainer = document.getElementById('gtDisplay');
+        const modelContainer = document.getElementById('modelDisplay');
+        const processBtn = document.getElementById('processBtn');
+        const btnText = document.getElementById('btnText');
+        const loader = document.getElementById('loader');
+        const execTime = document.getElementById('execTime');
+        const accuracyDisplay = document.getElementById('accuracyDisplay');
+        const verdictContainer = document.getElementById('verdictContainer');
+
+        let gtData = null;
+        let lastResult = null;
+        let currentFilename = null;
+
+        // Auto-load Preview and Ground Truth
+        ocrInput.addEventListener('change', async (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                currentFilename = file.name;
+                const reader = new FileReader();
+                reader.onload = (e) => ocrPreview.value = e.target.result;
+                reader.readAsText(file);
+                
+                // Auto-load ground truth JSON
+                const filename = file.name;
+                const gtFilename = filename.replace(/\.(txt|TXT)$/, '.json');
+                try {
+                    const gtResponse = await fetch(`/api/ground-truth/${gtFilename}`);
+                    if (gtResponse.ok) {
+                        gtData = await gtResponse.json();
+                        renderJSON(gtData, gtContainer, null);
+                        // Show filename next to Ground Truth header
+                        const gtFilenameSpan = document.getElementById('gtFilename');
+                        if (gtFilenameSpan) {
+                            gtFilenameSpan.textContent = `(${gtFilename})`;
+                        }
+                    } else {
+                        gtData = null;
+                        gtContainer.innerHTML = '';
+                        const gtFilenameSpan = document.getElementById('gtFilename');
+                        if (gtFilenameSpan) {
+                            gtFilenameSpan.textContent = '';
+                        }
+                    }
+                } catch (error) {
+                    console.log(`Ground truth not found: ${gtFilename}`);
+                    gtData = null;
+                    gtContainer.innerHTML = '';
+                    const gtFilenameSpan = document.getElementById('gtFilename');
+                    if (gtFilenameSpan) {
+                        gtFilenameSpan.textContent = '';
+                    }
+                }
+                
+                // Update PDF button
+                const pdfFilename = filename.replace(/\.(txt|TXT)$/, '.pdf');
+                const pdfButton = document.getElementById('viewPdfBtn');
+                if (pdfButton) {
+                    pdfButton.textContent = `View PDF ${pdfFilename}`;
+                    pdfButton.onclick = () => {
+                        const popup = window.open(`/api/pdf/${pdfFilename}`, 'pdfViewer', 'width=800,height=1000,scrollbars=yes,resizable=yes');
+                        if (!popup) {
+                            alert('Please allow popups to view PDF');
+                        }
+                    };
+                    pdfButton.style.display = 'inline-block';
+                }
+                
+                // Clear result sections when new file is picked
+                modelContainer.innerHTML = '';
+                verdictContainer.innerHTML = '';
+                execTime.textContent = '';
+                accuracyDisplay.innerHTML = '';
+                lastResult = null;
+                // Clear GT filename display
+                const gtFilenameSpan = document.getElementById('gtFilename');
+                if (gtFilenameSpan) {
+                    gtFilenameSpan.textContent = '';
+                }
+            }
+        });
+
+        // Load GT
+        gtInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    gtData = JSON.parse(e.target.result);
+                    renderJSON(gtData, gtContainer, null);
+                };
+                reader.readAsText(file);
+            }
+        });
+
+        async function processData() {
+            const text = ocrPreview.value;
+            if (!text) return alert("Please provide OCR text.");
+
+            processBtn.disabled = true;
+            btnText.style.display = 'none';
+            loader.style.display = 'block';
+            modelContainer.innerHTML = "Processing rules & refining names...";
+
+            try {
+                const response = await fetch('/api/process', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ocr_text: text }),
+                });
+
+                const result = await response.json();
+                lastResult = result;
+
+                // Debug logging
+                console.log("[FRONTEND] Full response:", result);
+                console.log("[FRONTEND] Line_Items:", result.Line_Items);
+                console.log("[FRONTEND] Line_Items type:", typeof result.Line_Items);
+                console.log("[FRONTEND] Line_Items isArray:", Array.isArray(result.Line_Items));
+                console.log("[FRONTEND] Line_Items length:", result.Line_Items ? result.Line_Items.length : 'null/undefined');
+
+                // Calculate accuracy if ground truth exists
+                let accuracy = null;
+                if (gtData) {
+                    accuracy = calculateAccuracy(result, gtData);
+                }
+                
+                // Update UI with Verdict and Accuracy
+                const verdict = result.Validation_Verdict || "REJECTED";
+                let verdictHtml = `<span class="verdict-badge ${verdict.toLowerCase()}">${verdict}</span>`;
+                if (accuracy !== null) {
+                    const accColor = accuracy >= 100 ? 'green' : accuracy >= 80 ? 'orange' : 'red';
+                    verdictHtml += ` <span style="margin-left: 10px; color: ${accColor}; font-weight: bold;">Accuracy: ${accuracy}%</span>`;
+                }
+                verdictContainer.innerHTML = verdictHtml;
+                const modelLabel = result.Model_Called || 'Not called';
+                execTime.textContent = `Latency: ${result.Execution_Time || 'N/A'}s | Model: ${modelLabel}`;
+
+                // Debug: Log before rendering
+                console.log("[RENDER] About to render result:", result);
+                console.log("[RENDER] Line_Items before render:", result.Line_Items);
+                console.log("[RENDER] Line_Items isArray:", Array.isArray(result.Line_Items));
+                console.log("[RENDER] Line_Items length:", result.Line_Items ? result.Line_Items.length : 'null');
+                
+                // Render JSON with Comparison
+                renderJSON(result, modelContainer, gtData);
+                
+                // Debug: Log after rendering
+                console.log("[RENDER] After render, container innerHTML length:", modelContainer.innerHTML.length);
+                console.log("[RENDER] Container contains Line_Items:", modelContainer.innerHTML.includes('Line_Items'));
+
+                // Also update accuracy display in header
+                if (gtData && accuracy !== null) {
+                    const accColor = accuracy >= 100 ? 'green' : accuracy >= 80 ? 'orange' : 'red';
+                    accuracyDisplay.innerHTML = `Accuracy: <b style="color:${accColor}">${accuracy}%</b>`;
+                } else {
+                    accuracyDisplay.innerHTML = '';
+                }
+
+            } catch (error) {
+                modelContainer.textContent = "Error: " + error.message;
+            } finally {
+                processBtn.disabled = false;
+                btnText.style.display = 'inline';
+                loader.style.display = 'none';
+            }
+        }
+
+        function calculateAccuracy(res, gt) {
+            let matches = 0, total = 0;
+            const traverse = (o1, o2) => {
+                if (typeof o1 !== 'object' || o1 === null) {
+                    total++;
+                    if (String(o1).trim() === String(o2).trim()) matches++;
+                    return;
+                }
+                Object.keys(o1).forEach(k => traverse(o1[k], o2 ? o2[k] : null));
+            };
+            traverse(res, gt);
+            return ((matches / total) * 100).toFixed(2);
+        }
+
+        function renderJSON(data, container, comp, isRoot = true) {
+            if (isRoot) container.innerHTML = '';
+            const isArray = Array.isArray(data);
+            const type = isArray ? 'array' : typeof data;
+            
+            // Debug: Log entry into renderJSON
+            console.log(`[RENDER JSON] ENTRY: isArray=${isArray}, isRoot=${isRoot}, type=${type}, data:`, data);
+            if (isArray) {
+                console.log(`[RENDER JSON] Array detected! Length: ${data.length}, container:`, container);
+            }
+
+            // Fix: Check for arrays OR objects (arrays have type='array', not 'object')
+            if (data && (isArray || type === 'object')) {
+                console.log(`[RENDER JSON] Entering object/array rendering block, isArray=${isArray}`);
+                container.appendChild(document.createTextNode(isArray ? '[' : '{'));
+                const div = document.createElement('div');
+                div.style.marginLeft = '20px';
+                
+                if (isArray) {
+                    console.log(`[RENDER JSON] ARRAY BRANCH EXECUTING! Array length: ${data.length}`);
+                    // Handle arrays - render items without keys
+                    console.log(`[RENDER JSON] Rendering array with ${data.length} items`, data);
+                    console.log(`[RENDER JSON] Container is:`, container, `tagName:`, container.tagName);
+                    if (data.length === 0) {
+                        // Empty array - just show []
+                        console.log(`[RENDER JSON] Array is empty`);
+                        // Don't add anything - the brackets will show it's empty
+                    } else {
+                        console.log(`[RENDER JSON] Array has ${data.length} items, rendering each`);
+                        data.forEach((item, i) => {
+                            console.log(`[RENDER JSON] Rendering array item ${i}:`, item);
+                            const line = document.createElement('div');
+                            // Create a container for the item content
+                            const itemContent = document.createElement('div');
+                            itemContent.style.marginLeft = '20px';
+                            // Render the item into itemContent
+                            renderValue(item, itemContent, comp && Array.isArray(comp) ? comp[i] : null);
+                            line.appendChild(itemContent);
+                            if (i < data.length - 1) {
+                                const comma = document.createTextNode(',');
+                                line.appendChild(comma);
+                            }
+                            div.appendChild(line);
+                            console.log(`[RENDER JSON] Finished rendering item ${i}`);
+                            console.log(`[RENDER JSON] itemContent has ${itemContent.children.length} children`);
+                            console.log(`[RENDER JSON] itemContent.innerHTML length: ${itemContent.innerHTML.length}`);
+                            console.log(`[RENDER JSON] line has ${line.children.length} children`);
+                            console.log(`[RENDER JSON] div now has ${div.children.length} children`);
+                        });
+                        console.log(`[RENDER JSON] Finished rendering all array items`);
+                        console.log(`[RENDER JSON] Final div children count: ${div.children.length}`);
+                        console.log(`[RENDER JSON] Final div.innerHTML length: ${div.innerHTML.length}`);
+                    }
+                } else {
+                    // Handle objects - render with keys
+                    Object.keys(data).forEach((k, i, arr) => {
+                        const val = data[k];
+                        const valIsArray = Array.isArray(val);
+                        if (k === 'Line_Items') {
+                            console.log(`[RENDER JSON] Rendering Line_Items key, value:`, val);
+                            console.log(`[RENDER JSON] Line_Items isArray: ${valIsArray}, length: ${valIsArray ? val.length : 'N/A'}`);
+                        }
+                        const line = document.createElement('div');
+                        const kSpan = document.createElement('span');
+                        kSpan.className = 'json-key';
+                        // Check if key exists in comparison and values match
+                        const compVal = comp ? comp[k] : null;
+                        const valStr = JSON.stringify(val);
+                        const compValStr = compVal !== undefined && compVal !== null ? JSON.stringify(compVal) : null;
+                        // Make Header and Line_Items captions black
+                        if (k === 'Header' || k === 'Line_Items') {
+                            kSpan.style.color = 'black';
+                        } else if (compValStr && valStr !== compValStr) {
+                            kSpan.style.color = 'red';
+                            kSpan.style.fontWeight = 'bold';
+                        }
+                        kSpan.textContent = `"${k}": `;
+                        line.appendChild(kSpan);
+                        
+                        // Create a container for the value
+                        const valueContainer = document.createElement('span');
+                        line.appendChild(valueContainer);
+                        renderValue(val, valueContainer, compVal);
+                        
+                        if (i < arr.length - 1) line.appendChild(document.createTextNode(','));
+                        div.appendChild(line);
+                        
+                        if (k === 'Line_Items') {
+                            console.log(`[RENDER JSON] After rendering Line_Items, line.innerHTML length:`, line.innerHTML.length);
+                            console.log(`[RENDER JSON] valueContainer children:`, valueContainer.children.length);
+                            console.log(`[RENDER JSON] valueContainer.innerHTML:`, valueContainer.innerHTML.substring(0, 200));
+                        }
+                    });
+                }
+                
+                container.appendChild(div);
+                container.appendChild(document.createTextNode(isArray ? ']' : '}'));
+            } else if (data === null || data === undefined) {
+                // Handle null/undefined
+                const span = document.createElement('span');
+                span.textContent = 'null';
+                container.appendChild(span);
+            }
+        }
+
+        function renderValue(val, container, compVal) {
+            // Check for arrays first, then objects
+            if (Array.isArray(val)) {
+                console.log(`[RENDER VALUE] Rendering array value, length: ${val.length}`, val);
+                console.log(`[RENDER VALUE] Container before renderJSON:`, container);
+                console.log(`[RENDER VALUE] Container tagName:`, container.tagName, `Container className:`, container.className);
+                renderJSON(val, container, compVal, false);
+                console.log(`[RENDER VALUE] Container after renderJSON, children:`, container.children.length);
+                console.log(`[RENDER VALUE] Container innerHTML length:`, container.innerHTML.length);
+                console.log(`[RENDER VALUE] Container innerHTML preview:`, container.innerHTML.substring(0, 300));
+            } else if (val && typeof val === 'object') {
+                console.log(`[RENDER VALUE] Rendering object value:`, val);
+                renderJSON(val, container, compVal, false);
+            } else {
+                const span = document.createElement('span');
+                span.className = typeof val === 'string' ? 'json-string' : '';
+                // Check for mismatch and apply red color
+                if (compVal !== undefined && compVal !== null && String(val).trim() !== String(compVal).trim()) {
+                    span.className += ' mismatch';
+                    span.style.color = 'red';
+                    span.style.fontWeight = 'bold';
+                }
+                span.textContent = JSON.stringify(val);
+                container.appendChild(span);
+            }
+        }
+
+        function saveJson() {
+            if (!lastResult) return alert("No result to save.");
+            const blob = new Blob([JSON.stringify(lastResult, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            // Use current filename if available, otherwise default
+            const filename = currentFilename ? currentFilename.replace(/\.(txt|TXT)$/, '.json') : 'extracted_output.json';
+            a.download = filename;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+    </script>
+</body>
+
+</html>
