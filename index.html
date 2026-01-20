@@ -8,7 +8,7 @@
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Bank OCR Production Evaluator</title>
+    <title>KOTAK-Fund Transfer Extraction Evaluator</title>
     <style>
         :root {
             --primary-color: #2563eb;
@@ -201,7 +201,7 @@
 
 <body>
     <header>
-        <h1>Bank OCR Production Evaluator</h1>
+        <h1>KOTAK-Fund Transfer Extraction Evaluator</h1>
     </header>
 
     <div class="container">
@@ -217,7 +217,7 @@
                     View PDF
                 </button>
 
-                <label style="font-weight:600; margin-top: 15px;">Ground Truth (Optional)</label>
+                <label style="font-weight:600; margin-top: 15px;">Ground Truth (Optional) <span id="gtFilenameLabel" style="font-size: 0.85rem; color: #64748b; font-weight: normal;"></span></label>
                 <input type="file" id="gtInput" accept=".json">
 
                 <button id="processBtn" onclick="processData()">
@@ -242,7 +242,7 @@
                     <div class="split-view">
                         <div class="split-header"
                             style="display:flex; justify-content:space-between; align-items:center;">
-                            <span>Extracted Output (Deterministic + LLM Refined)</span>
+                            <span>Extracted Output ( Hybrid :Data Hunt + LLM ask)</span>
                             <span id="verdictContainer"></span>
                         </div>
                         <div id="modelDisplay" class="custom-json-view"></div>
@@ -292,10 +292,14 @@
                     if (gtResponse.ok) {
                         gtData = await gtResponse.json();
                         renderJSON(gtData, gtContainer, null);
-                        // Show filename next to Ground Truth header
+                        // Show filename next to Ground Truth headers
                         const gtFilenameSpan = document.getElementById('gtFilename');
                         if (gtFilenameSpan) {
                             gtFilenameSpan.textContent = `(${gtFilename})`;
+                        }
+                        const gtFilenameLabel = document.getElementById('gtFilenameLabel');
+                        if (gtFilenameLabel) {
+                            gtFilenameLabel.textContent = `(${gtFilename})`;
                         }
                     } else {
                         gtData = null;
@@ -303,6 +307,10 @@
                         const gtFilenameSpan = document.getElementById('gtFilename');
                         if (gtFilenameSpan) {
                             gtFilenameSpan.textContent = '';
+                        }
+                        const gtFilenameLabel = document.getElementById('gtFilenameLabel');
+                        if (gtFilenameLabel) {
+                            gtFilenameLabel.textContent = '';
                         }
                     }
                 } catch (error) {
@@ -312,6 +320,10 @@
                     const gtFilenameSpan = document.getElementById('gtFilename');
                     if (gtFilenameSpan) {
                         gtFilenameSpan.textContent = '';
+                    }
+                    const gtFilenameLabel = document.getElementById('gtFilenameLabel');
+                    if (gtFilenameLabel) {
+                        gtFilenameLabel.textContent = '';
                     }
                 }
                 
@@ -363,7 +375,7 @@
             processBtn.disabled = true;
             btnText.style.display = 'none';
             loader.style.display = 'block';
-            modelContainer.innerHTML = "Processing rules & refining names...";
+            modelContainer.innerHTML = "Hunting data and validating it with LLM...";
 
             try {
                 const response = await fetch('/api/process', {
@@ -385,18 +397,44 @@
                 // Calculate accuracy if ground truth exists
                 let accuracy = null;
                 if (gtData) {
-                    accuracy = calculateAccuracy(result, gtData);
+                    // Filter out Execution_Time and Model_Called from result before comparing
+                    const resultForComparison = JSON.parse(JSON.stringify(result));
+                    delete resultForComparison.Execution_Time;
+                    delete resultForComparison.Model_Called;
+                    accuracy = calculateAccuracy(resultForComparison, gtData);
                 }
                 
-                // Update UI with Verdict and Accuracy
-                const verdict = result.Validation_Verdict || "REJECTED";
-                let verdictHtml = `<span class="verdict-badge ${verdict.toLowerCase()}">${verdict}</span>`;
-                if (accuracy !== null) {
-                    const accColor = accuracy >= 100 ? 'green' : accuracy >= 80 ? 'orange' : 'red';
-                    verdictHtml += ` <span style="margin-left: 10px; color: ${accColor}; font-weight: bold;">Accuracy: ${accuracy}%</span>`;
+                // Format execution time as HH:MM:SS.t (t = tenths of a second, 0-9)
+                function formatTime(seconds) {
+                    // Check for null, undefined, or NaN (but allow 0 as valid)
+                    if (seconds === null || seconds === undefined || isNaN(seconds)) {
+                        console.warn("[formatTime] Invalid seconds value:", seconds);
+                        return '<00:00:00.0>';
+                    }
+                    // Convert to number if it's a string
+                    const numSeconds = parseFloat(seconds);
+                    if (isNaN(numSeconds)) {
+                        console.warn("[formatTime] Could not parse seconds:", seconds);
+                        return '<00:00:00.0>';
+                    }
+                    // Convert to total milliseconds
+                    const totalMs = Math.round(numSeconds * 1000);
+                    // Calculate hours, minutes, seconds, and tenths
+                    const hours = Math.floor(totalMs / 3600000);
+                    const mins = Math.floor((totalMs % 3600000) / 60000);
+                    const secs = Math.floor((totalMs % 60000) / 1000);
+                    const tenths = Math.floor((totalMs % 1000) / 100);
+                    return `<${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}>`;
                 }
-                verdictContainer.innerHTML = verdictHtml;
+                
+                // Update UI with Execution Time (removed verdict badge and accuracy - shown separately above)
                 const modelLabel = result.Model_Called || 'Not called';
+                console.log("[TIME DEBUG] Execution_Time value:", result.Execution_Time, "type:", typeof result.Execution_Time);
+                const formattedTime = formatTime(result.Execution_Time);
+                console.log("[TIME DEBUG] Formatted time:", formattedTime);
+                const execTimeStr = `Processed in: ${formattedTime}`;
+                const headerHtml = `<span style="font-size: 0.85rem; color: #64748b;">${execTimeStr}</span>`;
+                verdictContainer.innerHTML = headerHtml;
                 execTime.textContent = `Latency: ${result.Execution_Time || 'N/A'}s | Model: ${modelLabel}`;
 
                 // Debug: Log before rendering
@@ -429,18 +467,201 @@
             }
         }
 
+        // Helper function to normalize empty values
+        function isEmptyValue(val) {
+            if (val === null || val === undefined) return true;
+            const str = String(val).trim().toUpperCase();
+            return str === '' || str === 'EMPTY' || str === '<EMPTY>';
+        }
+        
+        // Helper function to normalize dates for comparison
+        function normalizeDate(dateStr) {
+            if (!dateStr || isEmptyValue(dateStr)) return null;
+            const str = String(dateStr).trim();
+            
+            // Month name mapping (abbreviations and full names)
+            const monthMap = {
+                'jan': '01', 'january': '01',
+                'feb': '02', 'february': '02',
+                'mar': '03', 'march': '03',
+                'apr': '04', 'april': '04',
+                'may': '05',
+                'jun': '06', 'june': '06',
+                'jul': '07', 'july': '07',
+                'aug': '08', 'august': '08',
+                'sep': '09', 'september': '09',
+                'oct': '10', 'october': '10',
+                'nov': '11', 'november': '11',
+                'dec': '12', 'december': '12'
+            };
+            
+            // Pattern 1: DD-MMM-YYYY or DD MMM YYYY (e.g., "22-Jan-2019", "22 Jan 2019")
+            const monthNamePattern = /(\d{1,2})[.\/\-\s]+([A-Za-z]{3,9})[.\/\-\s]+(\d{4})/i;
+            const monthMatch = str.match(monthNamePattern);
+            if (monthMatch) {
+                const day = monthMatch[1].padStart(2, '0');
+                const monthName = monthMatch[2].toLowerCase();
+                const year = monthMatch[3];
+                const month = monthMap[monthName];
+                if (month) {
+                    return `${year}-${month}-${day}`;
+                }
+            }
+            
+            // Pattern 2: DD.MM.YYYY, DD/MM/YYYY, DD-MM-YYYY
+            const ddmmPattern = /(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{4})/;
+            const ddmmMatch = str.match(ddmmPattern);
+            if (ddmmMatch) {
+                const day = ddmmMatch[1].padStart(2, '0');
+                const month = ddmmMatch[2].padStart(2, '0');
+                const year = ddmmMatch[3];
+                return `${year}-${month}-${day}`;
+            }
+            
+            // Pattern 3: YYYY-MM-DD, YYYY/MM/DD, YYYY.MM.DD
+            const yyyymmddPattern = /(\d{4})[.\/-](\d{1,2})[.\/-](\d{1,2})/;
+            const yyyymmddMatch = str.match(yyyymmddPattern);
+            if (yyyymmddMatch) {
+                const year = yyyymmddMatch[1];
+                const month = yyyymmddMatch[2].padStart(2, '0');
+                const day = yyyymmddMatch[3].padStart(2, '0');
+                return `${year}-${month}-${day}`;
+            }
+            
+            return str; // Return as-is if no pattern matches
+        }
+        
+        // Helper function to normalize punctuation (remove dashes, commas, semicolons)
+        function normalizePunctuation(str) {
+            if (!str) return str;
+            // Remove common punctuation: dashes, commas, semicolons, colons (but keep spaces)
+            let normalized = String(str).replace(/[-,\;:]/g, '').trim();
+            // Normalize multiple spaces to single space
+            normalized = normalized.replace(/\s+/g, ' ');
+            return normalized;
+        }
+        
+        // Helper function to compare two values with smart matching rules
+        function compareValues(val1, val2) {
+            // Both empty - treat as match
+            if (isEmptyValue(val1) && isEmptyValue(val2)) {
+                return true;
+            }
+            
+            // One empty, one not - treat as mismatch (empty is acceptable only if both are empty)
+            if (isEmptyValue(val1) || isEmptyValue(val2)) {
+                return false;
+            }
+            
+            const str1 = String(val1).trim();
+            const str2 = String(val2).trim();
+            
+            // Case-insensitive comparison
+            if (str1.toUpperCase() === str2.toUpperCase()) {
+                return true;
+            }
+            
+            // Date comparison - normalize and compare (check dates BEFORE punctuation normalization)
+            const date1 = normalizeDate(str1);
+            const date2 = normalizeDate(str2);
+            // Check if both dates were successfully normalized (format: YYYY-MM-DD)
+            const isDate1Normalized = date1 && /^\d{4}-\d{2}-\d{2}$/.test(date1);
+            const isDate2Normalized = date2 && /^\d{4}-\d{2}-\d{2}$/.test(date2);
+            if (isDate1Normalized && isDate2Normalized) {
+                if (date1 === date2) {
+                    console.log(`[DATE MATCH] "${str1}" and "${str2}" normalized to "${date1}" - MATCH`);
+                    return true;
+                } else {
+                    console.log(`[DATE MISMATCH] "${str1}" -> "${date1}" vs "${str2}" -> "${date2}"`);
+                }
+            }
+            
+            // Punctuation-normalized comparison (ignore dashes, commas, semicolons)
+            const norm1 = normalizePunctuation(str1).toUpperCase();
+            const norm2 = normalizePunctuation(str2).toUpperCase();
+            if (norm1 === norm2) {
+                // Debug logging for Remittance_Amount_in_Words
+                if (str1.includes('RUPEES') || str2.includes('RUPEES')) {
+                    console.log(`[PUNCTUATION MATCH] "${str1}" and "${str2}" normalized to "${norm1}" - MATCH`);
+                }
+                return true;
+            } else {
+                // Debug logging for Remittance_Amount_in_Words mismatches
+                if (str1.includes('RUPEES') || str2.includes('RUPEES')) {
+                    console.log(`[PUNCTUATION MISMATCH] "${str1}" -> "${norm1}" vs "${str2}" -> "${norm2}"`);
+                }
+            }
+            
+            // Transaction number comparison - remove leading zeros and compare
+            // If both are numeric strings, compare as numbers
+            const num1 = parseFloat(str1.replace(/,/g, ''));
+            const num2 = parseFloat(str2.replace(/,/g, ''));
+            if (!isNaN(num1) && !isNaN(num2) && num1 === num2) {
+                return true;
+            }
+            
+            // Remove leading zeros from account numbers/transaction numbers and compare
+            const clean1 = str1.replace(/^0+/, '');
+            const clean2 = str2.replace(/^0+/, '');
+            if (clean1 === clean2 && clean1 !== '') {
+                return true;
+            }
+            
+            // Exact match (case-insensitive already checked above)
+            return str1 === str2;
+        }
+        
         function calculateAccuracy(res, gt) {
             let matches = 0, total = 0;
-            const traverse = (o1, o2) => {
-                if (typeof o1 !== 'object' || o1 === null) {
+            const mismatches = []; // Track mismatches for debugging
+            const traverse = (o1, o2, path = '') => {
+                if (typeof o1 !== 'object' || o1 === null || typeof o2 !== 'object' || o2 === null) {
                     total++;
-                    if (String(o1).trim() === String(o2).trim()) matches++;
+                    if (compareValues(o1, o2)) {
+                        matches++;
+                    } else {
+                        mismatches.push({ path, val1: o1, val2: o2 });
+                    }
                     return;
                 }
-                Object.keys(o1).forEach(k => traverse(o1[k], o2 ? o2[k] : null));
+                // Handle arrays: compare elements by index
+                if (Array.isArray(o1) && Array.isArray(o2)) {
+                    const maxLen = Math.max(o1.length, o2.length);
+                    for (let i = 0; i < maxLen; i++) {
+                        traverse(o1[i], o2[i], `${path}[${i}]`);
+                    }
+                } else if (Array.isArray(o1) !== Array.isArray(o2)) {
+                    // If one is array and other is not, they don't match
+                    total++;
+                } else {
+                    // Handle objects: compare properties
+                    const keys1 = Object.keys(o1);
+                    const keys2 = Object.keys(o2);
+                    const allKeys = new Set([...keys1, ...keys2]);
+                    
+                    allKeys.forEach(k => {
+                        if (o1.hasOwnProperty(k) && o2.hasOwnProperty(k)) {
+                            traverse(o1[k], o2[k], path ? `${path}.${k}` : k);
+                        } else {
+                            // If a key is missing in one, check if the existing value is empty
+                            const existingVal = o1.hasOwnProperty(k) ? o1[k] : o2[k];
+                            total++;
+                            if (isEmptyValue(existingVal)) {
+                                matches++; // Empty value is acceptable
+                            }
+                        }
+                    });
+                }
             };
             traverse(res, gt);
-            return ((matches / total) * 100).toFixed(2);
+            const accuracy = total > 0 ? ((matches / total) * 100).toFixed(2) : '100.00';
+            if (mismatches.length > 0) {
+                console.log(`[ACCURACY] ${matches}/${total} fields match (${accuracy}%)`);
+                console.log('[ACCURACY] Mismatches:', mismatches);
+            } else {
+                console.log(`[ACCURACY] ${matches}/${total} fields match (${accuracy}%) - Perfect match!`);
+            }
+            return accuracy;
         }
 
         function renderJSON(data, container, comp, isRoot = true) {
@@ -498,7 +719,9 @@
                     }
                 } else {
                     // Handle objects - render with keys
-                    Object.keys(data).forEach((k, i, arr) => {
+                    // Filter out Execution_Time and Model_Called from display
+                    const keysToRender = Object.keys(data).filter(k => k !== 'Execution_Time' && k !== 'Model_Called');
+                    keysToRender.forEach((k, i, arr) => {
                         const val = data[k];
                         const valIsArray = Array.isArray(val);
                         if (k === 'Line_Items') {
@@ -510,12 +733,11 @@
                         kSpan.className = 'json-key';
                         // Check if key exists in comparison and values match
                         const compVal = comp ? comp[k] : null;
-                        const valStr = JSON.stringify(val);
-                        const compValStr = compVal !== undefined && compVal !== null ? JSON.stringify(compVal) : null;
                         // Make Header and Line_Items captions black
                         if (k === 'Header' || k === 'Line_Items') {
                             kSpan.style.color = 'black';
-                        } else if (compValStr && valStr !== compValStr) {
+                        } else if (compVal !== undefined && compVal !== null && !compareValues(val, compVal)) {
+                            // Use smart comparison - only highlight if values don't match according to our rules
                             kSpan.style.color = 'red';
                             kSpan.style.fontWeight = 'bold';
                         }
@@ -564,8 +786,8 @@
             } else {
                 const span = document.createElement('span');
                 span.className = typeof val === 'string' ? 'json-string' : '';
-                // Check for mismatch and apply red color
-                if (compVal !== undefined && compVal !== null && String(val).trim() !== String(compVal).trim()) {
+                // Check for mismatch using smart comparison - only highlight if values don't match according to our rules
+                if (compVal !== undefined && compVal !== null && !compareValues(val, compVal)) {
                     span.className += ' mismatch';
                     span.style.color = 'red';
                     span.style.fontWeight = 'bold';

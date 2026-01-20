@@ -100,6 +100,8 @@ class LineItem(BaseModel):
 class FinalOutput(BaseModel):
     Header: HeaderItem
     Line_Items: List[LineItem]
+    Execution_Time: float = Field(default=0.0)
+    Model_Called: str = Field(default="Not called")
 
 # --- PRODUCTION EXTRACTION ENGINE ---
 class ProductionExtractor:
@@ -1351,7 +1353,16 @@ class ProductionExtractor:
                     "Remittance_Amount": "{:.2f}".format(calculated_sum)
                 }]
         
+        # Calculate execution time
+        end_time = time.time()
+        execution_time = end_time - start_time
+        
         logger.info(f"[ABSOLUTE FINAL] Final response - Line_Items count: {len(response_data.get('Line_Items', []))}")
+        logger.info(f"[EXECUTION TIME] Total time: {execution_time:.4f} seconds")
+        
+        # Add execution time to response
+        response_data["Execution_Time"] = round(execution_time, 4)
+        
         return response_data
 
 # --- API ENDPOINT ---
